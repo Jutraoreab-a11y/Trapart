@@ -563,6 +563,7 @@ body.privacy .money,body.privacy .big,body.privacy .kc b,body.privacy .lg .v,bod
 <dialog id="dlg"></dialog>
 <div class="toast" id="toast" role="status"></div>
 
+<script src="/falt-compte.js"></script>
 <script>
 /* =========================================================
    TRAPART V1 — Immo, Equity, Titres, Cash
@@ -831,11 +832,40 @@ function persist(){
   try{ localStorage.setItem("cockpit-fiscool", JSON.stringify(S)); }catch(e){}
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async()=>{
+    if(compte){
+      const maj=new Date().toISOString();
+      try{
+        await FaltCompte.ecrireLigne("cockpits",{data:JSON.parse(JSON.stringify(S)),maj_le:maj});
+        await FaltCompte.ecrireLigne("patrimoine",{snapshot:claudeSnapshot(),maj_le:maj}).catch(()=>{});
+        syncState="cloud";
+      }catch(e){ syncState="error"; }
+      renderFoot(); return;
+    }
     if(!db || !uid) return;
     try{ await db.doc("data/users/"+uid+"/cockpit").set(JSON.parse(JSON.stringify(S))); syncState="cloud"; }
     catch(e){ syncState="error"; }
     renderFoot();
   }, 700);
+}
+// Compte FALT en base : charge le patrimoine du compte connecté, sinon renvoie vers la connexion.
+let compte = false;
+async function initCompte(){
+  if(typeof FaltCompte==="undefined") return;
+  const cfg = await FaltCompte.config();
+  if(!cfg.actif) return;
+  const s = await FaltCompte.session();
+  if(!s){ if(!demoMode) location.replace("connexion.html"); return; }
+  compte = true;
+  try{
+    const row = await FaltCompte.lireLigne("cockpits");
+    const u = s.user||{}, md = u.user_metadata||{};
+    if(row && row.data && Object.keys(row.data).length){ S = clean(row.data); }
+    else if(S.profile.email && S.profile.email!==u.email){ S = blank(); }
+    S.profile.email = S.profile.email || u.email || "";
+    if(!S.profile.prenom && md.prenom) S.profile.prenom = md.prenom;
+    if(!S.profile.nom && md.nom) S.profile.nom = md.nom;
+    syncState = "cloud"; persist(); render();
+  }catch(e){ syncState = "error"; render(); }
 }
 async function initCloud(){
   try{
@@ -1265,6 +1295,7 @@ function renderHeader(){
         <div class="msep"></div>
         <label class="mitem">Masquer les montants<span class="switch"><input type="checkbox" data-pref="masquer" ${S.prefs.masquer?"checked":""}><span></span></span></label>
         <button class="mitem" role="menuitem" data-act="export">Exporter mes données</button>
+        ${compte?`<button class="mitem" role="menuitem" data-act="deconnexion">Se déconnecter</button>`:""}
       </div>`:""}
     </div>`;
   const tb = (k,label,icon) => `<button data-go="${k}" ${curK===k?'aria-current="page"':''}><span class="ti" style="${MODS[k]?`color:${APPCOL[k]}`:""}">${icon}</span>${label}</button>`;
@@ -2404,6 +2435,7 @@ document.addEventListener("click", e=>{
       if(window.claude&&claude.use){ claude.use("downloads").then(d=> d ? d.save({filename:fname,data:blob}).catch(()=>{}) : null); }
       else { try{ const u=URL.createObjectURL(new Blob([blob],{type:"application/json"})); const l=document.createElement("a"); l.href=u; l.download=fname; document.body.appendChild(l); l.click(); l.remove(); setTimeout(()=>URL.revokeObjectURL(u),2000); toast("Export téléchargé : "+fname); }catch(e){ toast("L'export a échoué. Réessayez depuis un autre navigateur."); } }
       break; }
+    case "deconnexion": FaltCompte.deconnecter().then(()=>{ try{ localStorage.removeItem("cockpit-fiscool"); }catch(e){} location.href="connexion.html"; }); break;
     case "reset": if(confirm("Effacer toutes les données du patrimoine ?")){ const b=blank(); S.items=b.items; S.fisc=b.fisc; S.falco=b.falco; S.hist=[]; S.histDemo=false; sel=null; persist(); render(); toast("Données effacées"); } break;
   }
 });
@@ -2445,6 +2477,7 @@ document.addEventListener("submit", e=>{
   persist(); render(); toast("Profil enregistré");
 });
 
+const demoMode = location.hash==="#demo";
 loadLocal();
 { const q=new URLSearchParams(location.search);
   if(q.get("paiement")==="ok"){ const o=q.get("offre"); if(o==="pro"||o==="ultra"){ S.plan=o; S.pack=o==="ultra"; } if(q.get("facturation")==="mensuel"||q.get("facturation")==="annuel") S.billing=q.get("facturation"); persist(); setTimeout(()=>toast("Abonnement confirmé. Bienvenue dans FALT."),3800); try{ history.replaceState(null,"",location.pathname); }catch(e){} } }
@@ -2453,6 +2486,7 @@ render();
 let seen=false; try{ seen = sessionStorage.getItem("trapart-splash")==="1"; sessionStorage.setItem("trapart-splash","1"); }catch(e){}
 if(!seen) showSplash();
 if(window.claude && claude.use) initCloud();
+initCompte();
 
 </script>
 </body>

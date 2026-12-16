@@ -240,6 +240,7 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
 </div>
 <div class="toast" id="toast" role="status"></div>
 
+<script src="/falt-compte.js"></script>
 <script>
 (function(){
   var KEY="cockpit-fiscool";
@@ -265,7 +266,7 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
     if(e.target.id==="tab-login"){ show("login"); return; }
     if(e.target.id==="tab-signup"){ show("signup"); return; }
     var s=e.target.closest("[data-show]"); if(s){ var i=$(s.dataset.show), v=i.type==="password"; i.type=v?"text":"password"; s.textContent=v?"Masquer":"Afficher"; return; }
-    if(e.target.id==="forgot"){ e.preventDefault(); var em=$("lEmail").value.trim(); toast(em?"Un lien de réinitialisation sera envoyé à "+em+".":"Saisissez d'abord votre e-mail."); }
+    if(e.target.id==="forgot"){ e.preventDefault(); var em=$("lEmail").value.trim(); if(!em){ toast("Saisissez d'abord votre e-mail."); return; } FaltCompte.reinitialiser(em).then(function(){ toast("Lien de réinitialisation envoyé à "+em+"."); },function(x){ toast(x.message); }); }
   });
   var billMode="y";
   function bill(m){ billMode=m; document.querySelectorAll("[data-bill]").forEach(function(b){ b.setAttribute("aria-pressed",b.dataset.bill===m); }); document.querySelectorAll(".plan [data-m]").forEach(function(el){ el.textContent=el.dataset[m]; }); }
@@ -282,7 +283,14 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
     e.preventDefault(); var em=$("lEmail").value.trim(), pw=$("lPw").value, err=$("lErr");
     if(!emailOk(em)){ err.textContent="Saisissez une adresse e-mail valide."; err.classList.add("on"); $("lEmail").focus(); return; }
     if(!pw){ err.textContent="Saisissez votre mot de passe."; err.classList.add("on"); $("lPw").focus(); return; }
-    err.classList.remove("on"); toast("Connexion…"); goApp();
+    err.classList.remove("on"); toast("Connexion…");
+    var btn=e.target.querySelector("button[type=submit]"); btn.disabled=true;
+    FaltCompte.connecter(em,pw).then(function(s){
+      var st=readState(), u=s.user||{}, md=u.user_metadata||{};
+      if(!st.profile||st.profile.email!==em){ st={}; }
+      st.profile=Object.assign(st.profile||{},{prenom:md.prenom||(st.profile&&st.profile.prenom)||"",nom:md.nom||(st.profile&&st.profile.nom)||"",email:em});
+      writeState(st); goApp();
+    },function(x){ btn.disabled=false; err.textContent=x.message; err.classList.add("on"); });
   });
   $("fSignup").addEventListener("submit",function(e){
     e.preventDefault(); var err=$("sErr"), pr=$("sPrenom").value.trim(), no=$("sNom").value.trim(), em=$("sEmail").value.trim(), pw=$("sPw").value;
@@ -293,16 +301,25 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
     if(strength(pw)<3) return fail("Choisissez un mot de passe d'au moins 10 caractères, avec un chiffre et une majuscule.",$("sPw"));
     if(!$("sCgu").checked) return fail("Acceptez les conditions d'utilisation pour continuer.",$("sCgu"));
     err.classList.remove("on");
-    // Le mot de passe n'est jamais enregistré ici : seuls le nom, l'e-mail et la formule passent à l'app.
-    var st=readState(), dir=$("pDir").checked;
+    var btn=e.target.querySelector("button[type=submit]"); btn.disabled=true;
+    var dir=$("pDir").checked;
+    FaltCompte.inscrire(em,pw,{prenom:pr,nom:no,offre:dir?"ultra":"pro"}).then(function(res){
+      if(res.confirmer){ btn.disabled=false; toast("Compte créé. Confirmez votre adresse avec le lien reçu par e-mail, puis connectez-vous."); show("login"); $("lEmail").value=em; return; }
+      apresInscription(res.session);
+    },function(x){ btn.disabled=false; err.textContent=x.message; err.classList.add("on"); });
+    function apresInscription(sess){
+    // Le mot de passe n'est jamais enregistré ici : il part seulement vers la base, chiffré par TLS.
+    var st={};
     st.profile=Object.assign(st.profile||{},{prenom:pr,nom:no,email:em});
     st.plan=dir?"ultra":"pro"; st.billing=billMode==="y"?"annuel":"mensuel";
     st.pack=dir; st.subs={m1:dir,m2:true,m3:true,m4:true};
     writeState(st);
     var key = dir ? (mvp ? "mvp" : "ultra") : "pro";
-    var url = PAY[key][billMode] + "?prefilled_email=" + encodeURIComponent(em) + "&locale=fr";
+    var uid = sess && sess.user && sess.user.id;
+    var url = PAY[key][billMode] + "?prefilled_email=" + encodeURIComponent(em) + "&locale=fr" + (uid ? "&client_reference_id=" + encodeURIComponent(uid) : "");
     toast("Espace créé. Redirection vers le paiement sécurisé…");
     setTimeout(function(){ location.href = url; }, 700);
+    }
   });
 
   // Courbe de l'aperçu
