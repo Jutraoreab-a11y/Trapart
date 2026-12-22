@@ -15,10 +15,11 @@ Build : `npm run build` (Vite, configuration multipage dans `vite.config.mjs`).
 
 ## Fonctions serveur (`api/`)
 
-| Route | Rôle | Variables Vercel |
+| Route | Rôle | Variables FAUCONDEV |
 |---|---|---|
 | `POST /api/prices` | Cours des actions, ETF, fonds et crypto-actifs | `PRICE_PROVIDER` (`finnhub`, `fmp` ou `alphavantage`), `PRICE_API_KEY`, `COINGECKO_API_KEY` (facultatif) |
 | `POST /api/checkout` | Ouvre le paiement Stripe (14 jours d'essai) | `STRIPE_SECRET_KEY`, `STRIPE_PRICE_PRO_MENSUEL`, `STRIPE_PRICE_PRO_ANNUEL`, `STRIPE_PRICE_ULTRA_MENSUEL`, `STRIPE_PRICE_ULTRA_ANNUEL`, `STRIPE_PRICE_MVP_MENSUEL`, `STRIPE_PRICE_MVP_ANNUEL`, `STRIPE_AUTOMATIC_TAX` (facultatif) |
+| `GET /api/abonnement` | Offre réelle du compte connecté (seule source de vérité de l'app) | les mêmes |
 | `POST /api/portal` | Espace client Stripe | `STRIPE_SECRET_KEY` |
 | `POST /api/webhook` | Met à jour l'abonnement après paiement | `STRIPE_WEBHOOK_SECRET` |
 
@@ -26,15 +27,12 @@ Les routes Stripe ont aussi besoin de `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_K
 
 ## Paiement
 
-Le paiement passe par des liens de paiement Stripe (Payment Links), définis dans `connexion.html` (objet `PAY`) et dans `app.html` (constante `PAY`) :
+Le paiement passe par `POST /api/checkout`, relié au compte connecté. L'offre est lue chez Stripe puis enregistrée dans `abonnements` (écriture réservée au serveur) :
 
-| Offre | Mensuel | Annuel |
-|---|---|---|
-| Pro (39 € / 390 € HT) | https://buy.stripe.com/4gM5kEbf20Ch1med5Qd7q00 | https://buy.stripe.com/9B63cw2Iw3Otgh83vgd7q01 |
-| Ultra (149 € / 1 490 € HT) | https://buy.stripe.com/dRm00kaaY84Jc0S3vgd7q02 | https://buy.stripe.com/6oU28sdnackZ9SK1n8d7q06 |
-| FALT MVP (89 € / 890 € HT, Ultra pour les 50 premiers clients) | https://buy.stripe.com/5kQeVe5UI0Ch4yq5Dod7q04 | https://buy.stripe.com/aFaaEYere2Kpe90gi2d7q05 |
+- au retour du paiement, par `GET /api/abonnement?session=…` ;
+- ensuite par le webhook `/api/webhook` (`checkout.session.completed`, `customer.subscription.created`, `.updated`, `.deleted`), avec une relecture chez Stripe au plus une fois par heure en secours.
 
-Après paiement, chaque lien doit rediriger vers `app.html?paiement=ok&offre=…&facturation=…`. Les routes `api/checkout` et `api/portal` restent disponibles pour un passage ultérieur à Stripe Checkout.
+L'offre MVP s'arrête à 50 abonnements actifs (`MVP_MAX` dans `lib/abonnement.mjs`). Les anciens liens `buy.stripe.com` ne sont plus utilisés : à désactiver dans Stripe, car ils contournent cette limite.
 
 ## Images
 
