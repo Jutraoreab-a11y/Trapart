@@ -61,6 +61,34 @@
       });
   }
 
+  // Connexion Google : départ vers Google, puis retour avec la session dans l'adresse (#access_token=…).
+  var RETOUR = null;
+  try {
+    if (/[?&]google=1/.test(location.search)) {
+      RETOUR = new URLSearchParams(location.hash.slice(1));
+      history.replaceState(null, "", location.pathname);
+    }
+  } catch (e) {}
+  function google() {
+    return config().then(function (c) {
+      if (!c.actif) throw new Error("Les comptes FALT ne sont pas encore activés sur ce site.");
+      location.href = c.url + "/auth/v1/authorize?provider=google&redirect_to=" + encodeURIComponent(location.origin + "/connexion.html?google=1");
+    });
+  }
+  // null si la page n'est pas un retour de Google ; sinon { session, nouveau }.
+  function retourGoogle() {
+    var q = RETOUR; RETOUR = null;
+    if (!q) return Promise.resolve(null);
+    var jeton = q.get("access_token");
+    if (!jeton) return Promise.reject(new Error(q.get("error_description") || "La connexion Google n'a pas abouti. Réessayez."));
+    return appel("/auth/v1/user", { headers: { Authorization: "Bearer " + jeton } })
+      .then(function (r) { if (!r.ok) throw new Error("La connexion Google n'a pas abouti. Réessayez."); return r.json(); })
+      .then(function (u) {
+        var s = garder({ access_token: jeton, refresh_token: q.get("refresh_token"), expires_in: Number(q.get("expires_in")) || 3600, user: u });
+        return { session: s, nouveau: Date.now() - new Date(u.created_at).getTime() < 120000 };
+      });
+  }
+
   function reinitialiser(email) {
     return config().then(function (c) {
       return appel("/auth/v1/recover", { method: "POST", body: JSON.stringify({ email: email, redirect_to: location.origin + "/connexion.html" }) });
@@ -108,7 +136,7 @@
   }
 
   window.FaltCompte = {
-    config: config, inscrire: inscrire, connecter: connecter, reinitialiser: reinitialiser,
+    config: config, inscrire: inscrire, connecter: connecter, reinitialiser: reinitialiser, google: google, retourGoogle: retourGoogle,
     session: session, deconnecter: deconnecter, lireLigne: lireLigne, ecrireLigne: ecrireLigne,
     utilisateur: function () { var s = lire(); return s && s.user; },
   };

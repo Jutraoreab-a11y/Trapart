@@ -180,6 +180,7 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
             <p class="err" id="lErr" role="alert"></p>
             <button class="btn primary" type="submit">Se connecter</button>
             <div class="or">ou</div>
+            <button class="btn" type="button" id="lGoogle">Continuer avec Google</button>
             <a class="btn" href="app.html#demo">Essayer la démo sans compte</a>
           </form>
           <p class="switch">Pas encore de compte ? <button type="button" data-go="signup">Créer mon espace</button></p>
@@ -194,7 +195,7 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
               <label class="f">Nom<input type="text" id="sNom" autocomplete="family-name" placeholder="Martin" required></label>
             </div>
             <label class="f">E-mail professionnel<input type="email" id="sEmail" autocomplete="email" placeholder="vous@societe.fr" required></label>
-            <label class="f">Mot de passe
+            <label class="f" data-mdp>Mot de passe
               <span class="pw"><input type="password" id="sPw" autocomplete="new-password" placeholder="10 caractères minimum" required minlength="10"><button type="button" data-show="sPw">Afficher</button></span>
               <span class="meter" id="meter" data-l="0" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
               <span class="hint" id="pwHint">10 caractères minimum, avec un chiffre et une majuscule.</span>
@@ -279,6 +280,25 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
   function writeState(o){ try{ localStorage.setItem(KEY,JSON.stringify(o)); }catch(e){} }
   function goApp(){ setTimeout(function(){ location.href="app.html"; },700); }
 
+  // Google : compte connu = entrée directe ; nouveau compte = choix de l'offre, sans mot de passe.
+  var compteGoogle=null;
+  function erreurGoogle(x){ show("login"); $("lErr").textContent=x.message; $("lErr").classList.add("on"); $("lGoogle").disabled=false; }
+  $("lGoogle").addEventListener("click",function(){ this.disabled=true; FaltCompte.google().catch(erreurGoogle); });
+  FaltCompte.retourGoogle().then(function(g){
+    if(!g) return;
+    var u=g.session.user||{}, md=u.user_metadata||{}, em=u.email||"", mots=(md.full_name||"").trim().split(/\s+/);
+    var pr=md.prenom||mots[0]||"", no=md.nom||mots.slice(1).join(" ");
+    if(g.nouveau){
+      compteGoogle=g.session; show("signup");
+      $("sPrenom").value=pr; $("sNom").value=no; $("sEmail").value=em; $("sEmail").readOnly=true;
+      $("sPw").required=false; document.querySelectorAll("[data-mdp]").forEach(function(x){ x.style.display="none"; });
+      toast("Compte Google relié. Choisissez votre offre."); return;
+    }
+    var st=readState(); if(!st.profile||st.profile.email!==em){ st={}; }
+    st.profile=Object.assign({prenom:pr,nom:no},st.profile||{},{email:em});
+    writeState(st); toast("Connexion…"); goApp();
+  }).catch(erreurGoogle);
+
   $("fLogin").addEventListener("submit",function(e){
     e.preventDefault(); var em=$("lEmail").value.trim(), pw=$("lPw").value, err=$("lErr");
     if(!emailOk(em)){ err.textContent="Saisissez une adresse e-mail valide."; err.classList.add("on"); $("lEmail").focus(); return; }
@@ -298,11 +318,12 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
     if(!pr) return fail("Indiquez votre prénom.",$("sPrenom"));
     if(!no) return fail("Indiquez votre nom.",$("sNom"));
     if(!emailOk(em)) return fail("Saisissez une adresse e-mail valide.",$("sEmail"));
-    if(strength(pw)<3) return fail("Choisissez un mot de passe d'au moins 10 caractères, avec un chiffre et une majuscule.",$("sPw"));
+    if(!compteGoogle&&strength(pw)<3) return fail("Choisissez un mot de passe d'au moins 10 caractères, avec un chiffre et une majuscule.",$("sPw"));
     if(!$("sCgu").checked) return fail("Acceptez les conditions d'utilisation pour continuer.",$("sCgu"));
     err.classList.remove("on");
     var btn=e.target.querySelector("button[type=submit]"); btn.disabled=true;
     var dir=$("pDir").checked;
+    if(compteGoogle){ apresInscription(compteGoogle); return; }
     FaltCompte.inscrire(em,pw,{prenom:pr,nom:no,offre:dir?"ultra":"pro"}).then(function(res){
       if(res.confirmer){ btn.disabled=false; toast("Compte créé. Confirmez votre adresse avec le lien reçu par e-mail, puis connectez-vous."); show("login"); $("lEmail").value=em; return; }
       apresInscription(res.session);
