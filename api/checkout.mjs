@@ -9,6 +9,7 @@
 import { json, sameOrigin } from "../lib/http.mjs";
 import { stripe } from "../lib/stripe.mjs";
 import { userFromRequest, supabaseReady, getAbonnement } from "../lib/supabase.mjs";
+import { estActif, placesMvp } from "../lib/abonnement.mjs";
 
 const TRIAL_DAYS = 14;
 
@@ -26,9 +27,11 @@ export async function POST(request) {
   if (!price) return json({ error: "Tarif Stripe non configuré." }, 503);
 
   const origin = new URL(request.url).origin;
-  const existing = await getAbonnement(user.id);
   const meta = { user_id: user.id, plan, billing: billing.toLowerCase(), mvp: mvp ? "oui" : "non" };
   try {
+    const existing = await getAbonnement(user.id);
+    if (estActif(existing)) return json({ error: "Vous avez déjà un abonnement. Modifiez-le depuis votre espace client.", gerer: true }, 409);
+    if (mvp && (await placesMvp()) < 1) return json({ error: "Les 50 places FALT MVP sont prises. L'offre Ultra reste disponible." }, 409);
     const session = await stripe("POST", "checkout/sessions", {
       mode: "subscription",
       line_items: { 0: { price, quantity: 1 } },
@@ -41,11 +44,12 @@ export async function POST(request) {
       tax_id_collection: { enabled: "true" },
       ...(process.env.STRIPE_AUTOMATIC_TAX === "1" ? { automatic_tax: { enabled: "true" } } : {}),
       locale: "fr",
-      success_url: origin + "/app.html?paiement=ok",
+      success_url: origin + "/app.html?paiement=ok&session={CHECKOUT_SESSION_ID}",
       cancel_url: origin + "/app.html?paiement=annule",
     });
     return json({ url: session.url });
   } catch (e) {
-    return json({ error: "Impossible d'ouvrir le paiement : " + e.message }, 502);
+    console.error("checkout :", e.message);
+    return json({ error: "Impossible d'ouvrir le paiement pour le moment." }, 502);
   }
 }

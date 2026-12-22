@@ -824,7 +824,7 @@ function clean(o){
   r.items.m1.forEach(i=>{ if(!i.methode && num(i.ebitda)>0) i.methode="Multiple d'EBITDA"; });
   r.subs=Object.assign(b.subs,{m1:!!o?.subs?.m1,m2:!!o?.subs?.m2,m3:!!o?.subs?.m3,m4:!!o?.subs?.m4});
   r.profile=Object.assign(blank().profile,o?.profile||{}); r.prefs=Object.assign(blank().prefs,o?.prefs||{});
-  r.fisc=Object.assign(blank().fisc,o?.fisc||{}); r.falco=Object.assign(blank().falco,o?.falco||{}); if(r.plan==='dirigeant') r.plan='ultra'; if(r.plan==='essentiel') r.plan='pro'; if(!o || !o.plan){ r.plan = (o && o.pack===false) ? (o.subs && ['m2','m3','m4'].some(k=>o.subs[k]) ? 'pro' : '') : 'ultra'; } if(r.billing!=='mensuel') r.billing='annuel'; r.api=Object.assign(blank().api,o?.api||{}); r.hist=Array.isArray(o?.hist)?o.hist:[]; r.histDemo=!!o?.histDemo;
+  r.fisc=Object.assign(blank().fisc,o?.fisc||{}); r.falco=Object.assign(blank().falco,o?.falco||{}); if(r.plan==='dirigeant') r.plan='ultra'; if(r.plan==='essentiel') r.plan='pro'; if(o && o.offreVerifiee) r.plan = o.plan||''; else if(!o || !o.plan){ r.plan = (o && o.pack===false) ? (o.subs && ['m2','m3','m4'].some(k=>o.subs[k]) ? 'pro' : '') : 'ultra'; } if(r.billing!=='mensuel') r.billing='annuel'; r.api=Object.assign(blank().api,o?.api||{}); r.hist=Array.isArray(o?.hist)?o.hist:[]; r.histDemo=!!o?.histDemo;
   return r;
 }
 function loadLocal(){ try{ const r = localStorage.getItem("cockpit-fiscool"); if(r) S = clean(JSON.parse(r)); }catch(e){} }
@@ -848,7 +848,23 @@ function persist(){
   }, 700);
 }
 // Compte FALT en base : charge le patrimoine du compte connecté, sinon renvoie vers la connexion.
-let compte = false;
+let compte = false, abo = null;
+// L'offre vient du serveur (abonnement Stripe) ; elle remplace toujours celle gardée dans le navigateur.
+function appliquerAbo(a){
+  abo = a; S.plan = a.plan; S.pack = a.plan==="ultra"; S.offreVerifiee = true;
+  if(a.billing) S.billing = a.billing;
+}
+async function verifierAbo(sid){
+  try{ appliquerAbo(await FaltCompte.abonnement(sid)); return true; }
+  catch(e){ if(!S.offreVerifiee){ S.plan=""; S.pack=false; } toast(e.message); return false; }
+}
+async function payer(k, mvp){
+  if(!compte){ location.href="connexion.html?offre="+k+(mvp?"&mvp=1":"")+"&facturation="+S.billing+"#inscription"; return; }
+  toast("Ouverture du paiement sécurisé…");
+  try{ await FaltCompte.payer(k, S.billing, mvp); }
+  catch(e){ if(e.gerer){ gererAbo(); return; } toast(e.message); }
+}
+async function gererAbo(){ toast("Ouverture de votre espace client…"); try{ await FaltCompte.gerer(); }catch(e){ toast(e.message); } }
 async function initCompte(){
   if(typeof FaltCompte==="undefined") return;
   const cfg = await FaltCompte.config();
@@ -861,6 +877,10 @@ async function initCompte(){
     const u = s.user||{}, md = u.user_metadata||{};
     if(row && row.data && Object.keys(row.data).length){ S = clean(row.data); }
     else if(S.profile.email && S.profile.email!==u.email){ S = blank(); }
+    if(!(row && row.data)) S.offreVerifiee = false;
+    const revient = retourPaiement!==null, ok = await verifierAbo(retourPaiement);
+    retourPaiement = null;
+    if(revient && ok) toast(S.plan ? "Abonnement confirmé. Bienvenue dans FALT." : "Paiement en cours de confirmation. Rechargez la page dans un instant.");
     S.profile.email = S.profile.email || u.email || "";
     if(!S.profile.prenom && md.prenom) S.profile.prenom = md.prenom;
     if(!S.profile.nom && md.nom) S.profile.nom = md.nom;
@@ -889,12 +909,6 @@ const num = v => { const n = parseFloat(String(v??"").replace(/\s/g,"").replace(
 const has0 = v => v!==undefined && v!==null && String(v).trim()!=="";
 const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uidGen = () => Math.random().toString(36).slice(2,10);
-const PAY = {
-    pro:{m:"https://buy.stripe.com/4gM5kEbf20Ch1med5Qd7q00", y:"https://buy.stripe.com/9B63cw2Iw3Otgh83vgd7q01"},
-    ultra:{m:"https://buy.stripe.com/dRm00kaaY84Jc0S3vgd7q02", y:"https://buy.stripe.com/6oU28sdnackZ9SK1n8d7q06"},
-    mvp:{m:"https://buy.stripe.com/5kQeVe5UI0Ch4yq5Dod7q04", y:"https://buy.stripe.com/aFaaEYere2Kpe90gi2d7q05"}
-  };
-const payUrl = (k, y, f) => PAY[f ? "mvp" : k][y ? "y" : "m"] + "?locale=fr" + (S.profile.email ? "&prefilled_email=" + encodeURIComponent(S.profile.email) : "");
 const isDir = () => S.plan==="ultra";
 const hasOverview = () => S.plan==="ultra" || S.plan==="pro";
 const has = k => isDir() || (S.plan==="pro" && k!=="m1");
@@ -2001,21 +2015,25 @@ function pageSubs(){
       <div class="price" style="font-size:34px">${(y?P.y:P.m).toLocaleString("fr-FR")} € <span class="small muted" style="font-size:14px">HT / ${y?"an":"mois"}</span></div>
       <div class="small muted">${y?`soit ${(P.y/12).toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2})} € HT par mois, 2 mois offerts`:`ou ${P.y.toLocaleString("fr-FR")} € HT par an, 2 mois offerts`}</div>
       <p class="muted" style="margin:0">${P.desc}.</p>
-      ${cur?`<button class="btn" disabled>Offre actuelle</button>`:`<a class="btn ${k==="ultra"?"primary":""}" href="${payUrl(k,y)}" target="_blank" rel="noopener">Choisir ${P.nom}</a>`}
+      ${cur?`<button class="btn" disabled>Offre actuelle</button>`:`<button class="btn ${k==="ultra"?"primary":""}" data-act="${abo&&abo.plan?"abo-gerer":"payer"}" data-plan="${k}">${abo&&abo.plan?"Passer à":"Choisir"} ${P.nom}</button>`}
     </div>`; };
-  return `<p class="lede">Deux offres, sans engagement, avec 14 jours d'essai gratuit. Le paiement s'effectue sur la page sécurisée de Stripe ; FALT n'a jamais accès à votre carte.</p>
+  const fin = abo&&abo.fin ? new Date(abo.fin).toLocaleDateString("fr-FR") : "", etat = abo&&abo.gerable ? ({trialing:"Essai gratuit jusqu'au "+fin, active:"Période en cours jusqu'au "+fin, past_due:"Paiement refusé : mettez votre carte à jour"}[abo.status] || "Abonnement terminé") : "";
+  const gestion = etat ? `<div class="card" style="margin-bottom:16px"><div class="kv"><span>Mon abonnement</span><b>${etat}</b></div>
+    <div class="row" style="margin-top:10px"><button class="btn" data-act="abo-gerer">Factures et carte</button><button class="btn" data-act="abo-gerer">Résilier mon abonnement</button></div></div>` : "";
+  const mvpOuvert = !(abo && (abo.plan || abo.places_mvp<1));
+  return gestion + `<p class="lede">Deux offres, sans engagement, avec 14 jours d'essai gratuit. Le paiement s'effectue sur la page sécurisée de Stripe ; FALT n'a jamais accès à votre carte.</p>
   <div class="row" style="margin-bottom:16px"><div class="dseg" role="group" aria-label="Facturation" style="margin-left:0">
     <button data-act="bill-set" data-bill="mensuel" aria-pressed="${!y}">Mensuel</button><button data-act="bill-set" data-bill="annuel" aria-pressed="${y}">Annuel · 2 mois offerts</button></div></div>
   <div class="pair">${card("pro")}${card("ultra")}</div>
-  <div class="card" style="margin-top:16px"><div class="kv"><span>FALT MVP</span><b>${y?"890 € HT / an":"89 € HT / mois"} pour l'offre Ultra</b></div>
+  ${mvpOuvert?`<div class="card" style="margin-top:16px"><div class="kv"><span>FALT MVP</span><b>${y?"890 € HT / an":"89 € HT / mois"} pour l'offre Ultra</b></div>
     <p class="small muted" style="margin:8px 0 10px">Réservé aux 50 premiers clients, prix garanti tant que l'abonnement reste actif.</p>
-    <a class="btn" href="${payUrl("ultra",y,true)}" target="_blank" rel="noopener">Choisir FALT MVP</a></div>`;
+    <button class="btn" data-act="payer" data-plan="ultra" data-mvp="1">Choisir FALT MVP</button></div>`:""}`;
 }
 
 /* ---------- Claude : connecteur MCP et clés d'API ---------- */
 // Le connecteur expose le patrimoine à Claude en lecture seule (api/mcp.mjs).
 // Une clé n'est montrée qu'une fois : l'app ne garde que son préfixe et son empreinte SHA-256.
-const MCP_BASE = /(^|\.)vercel\.app$|trapart|^localhost$|^127\./.test(location.hostname) ? location.origin : "https://trapartio.vercel.app";
+const MCP_BASE = location.origin;
 const MCP_URL = MCP_BASE + "/api/mcp";
 let cleNew = null, cleForm = false, mcpTab = "app", mcpStatut = null;
 function genCle(){
@@ -2332,7 +2350,7 @@ function demo(){
           {nom:"Livret A + LDDS",type:"Livret A / LDDS",valeur:"34950",mensuel:"0",taux:"1.5"},
           {nom:"Compte courant perso",type:"Liquidités (compte courant)",valeur:"48000",mensuel:"0",taux:"0"}]);
   S.profile=Object.assign(S.profile,{prenom:"Alexandre",nom:"Martin",email:"alexandre.martin@exemple.fr",profession:"Dirigeant",societe:"Atlas Industrie SAS",situation:"Marié(e)",regime:"Séparation de biens",enfants:"2",tmi:"41 %"});
-  S.plan="ultra"; S.pack=true; S.subs={m1:true,m2:true,m3:true,m4:true}; S.prefs.excl={};
+  if(!compte){ S.plan="ultra"; S.pack=true; } S.subs={m1:true,m2:true,m3:true,m4:true}; S.prefs.excl={};
   S.fisc={resultat:300000, distrib:100, besoin:60000, pfu:31.4, holding:true};
   S.falco.lastSync=new Date().toISOString(); S.pricesAt=new Date().toISOString();
   { const t=totals(), end=t.netTotal, n=420, r=(()=>{ let x=7; return ()=>{ x=(x*16807)%2147483647; return (x-1)/2147483646; }; })(); let v=end*.74; S.hist=[];
@@ -2426,8 +2444,10 @@ document.addEventListener("click", e=>{
     case "cle-revoke": { const c=(S.cles||[]).find(x=>x.id===id); if(c && confirm(`Révoquer la clé « ${c.nom} » ? Les outils qui l'utilisent n'auront plus accès à FALT.`)){ S.cles=S.cles.filter(x=>x.id!==id); if(c.srv) revoquerCleServeur(c.srv); persist(); render(); toast("Clé révoquée"); } break; }
     case "demo": demo(); break;
     case "splash": showSplash(); break;
-    case "pack-on": S.plan="ultra"; persist(); render(); toast("Offre Ultra activée"); break;
-    case "plan-set": { const pl=a.dataset.plan; if(PLANS[pl]){ S.plan=pl; S.pack=pl==="ultra"; persist(); render(); toast("Offre "+PLANS[pl].nom+" activée"); } break; }
+    case "pack-on": if(compte){ payer("ultra"); break; } S.plan="ultra"; persist(); render(); toast("Offre Ultra activée"); break;
+    case "payer": payer(a.dataset.plan==="pro"?"pro":"ultra", a.dataset.mvp==="1"); break;
+    case "abo-gerer": gererAbo(); break;
+    case "plan-set": { const pl=a.dataset.plan; if(compte){ if(abo&&abo.plan) gererAbo(); else payer(pl); break; } if(PLANS[pl]){ S.plan=pl; S.pack=pl==="ultra"; persist(); render(); toast("Offre "+PLANS[pl].nom+" activée"); } break; }
     case "bill-set": S.billing=a.dataset.bill==="mensuel"?"mensuel":"annuel"; persist(); render(); break;
     case "sub-on": S.subs[k]=true; persist(); render(); toast(PROD[k].brand+" activé"); break;
     case "ai": runAI(); break;
@@ -2479,8 +2499,10 @@ document.addEventListener("submit", e=>{
 
 const demoMode = location.hash==="#demo";
 loadLocal();
-{ const q=new URLSearchParams(location.search);
-  if(q.get("paiement")==="ok"){ const o=q.get("offre"); if(o==="pro"||o==="ultra"){ S.plan=o; S.pack=o==="ultra"; } if(q.get("facturation")==="mensuel"||q.get("facturation")==="annuel") S.billing=q.get("facturation"); persist(); setTimeout(()=>toast("Abonnement confirmé. Bienvenue dans FALT."),3800); try{ history.replaceState(null,"",location.pathname); }catch(e){} } }
+// Retour de Stripe : l'adresse n'ouvre aucun droit, elle indique seulement quelle session faire vérifier par le serveur.
+let retourPaiement=null;
+{ const q=new URLSearchParams(location.search), p=q.get("paiement");
+  if(p){ if(p==="ok") retourPaiement=q.get("session")||""; else setTimeout(()=>toast("Paiement annulé. Rien n'a été prélevé."),1500); try{ history.replaceState(null,"",location.pathname+location.hash); }catch(e){} } }
 if(location.hash==="#demo" && MKEYS.every(k=>!S.items[k].length)){ demo(); try{ history.replaceState(null,"",location.pathname); }catch(e){} }
 render();
 let seen=false; try{ seen = sessionStorage.getItem("trapart-splash")==="1"; sessionStorage.setItem("trapart-splash","1"); }catch(e){}

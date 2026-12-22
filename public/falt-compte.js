@@ -1,6 +1,8 @@
 /* Comptes FALT : inscription, connexion et données en base (API compatible Supabase, sans dépendance).
    Session gardée dans localStorage : « falt-auth » (jetons) et « falt-session » (jeton d'accès, lu par l'app). */
 (function () {
+  // Jamais de mot de passe ni de patrimoine en HTTP simple.
+  if (location.protocol === "http:" && !/^(localhost|127\.0\.0\.1|.*\.localhost)$/.test(location.hostname)) { location.replace("https:" + location.href.slice(5)); return; }
   var CFG = null;
   var AUTH_KEY = "falt-auth";
 
@@ -90,10 +92,36 @@
   }
 
   function reinitialiser(email) {
-    return config().then(function (c) {
-      return appel("/auth/v1/recover", { method: "POST", body: JSON.stringify({ email: email, redirect_to: location.origin + "/connexion.html" }) });
-    }).then(function (r) { if (!r.ok) throw new Error("Envoi impossible pour le moment."); });
+    return appel("/auth/v1/recover?redirect_to=" + encodeURIComponent(location.origin + "/connexion.html"), { method: "POST", body: JSON.stringify({ email: email }) })
+      .then(function (r) { if (!r.ok) throw new Error("Envoi impossible pour le moment."); });
   }
+
+  // Retour du lien « mot de passe oublié » : #access_token=…&type=recovery
+  var RECUP = null;
+  try {
+    var h = new URLSearchParams(location.hash.slice(1));
+    if (h.get("type") === "recovery" && h.get("access_token")) { RECUP = h.get("access_token"); history.replaceState(null, "", location.pathname); }
+  } catch (e) {}
+  function changerMotDePasse(motDePasse) {
+    return appel("/auth/v1/user", { method: "PUT", headers: { Authorization: "Bearer " + RECUP }, body: JSON.stringify({ password: motDePasse }) })
+      .then(function (r) { if (!r.ok) throw new Error("Lien expiré ou déjà utilisé. Demandez-en un nouveau."); RECUP = null; });
+  }
+
+  // Appel d'une fonction serveur FALT avec la session du compte.
+  function serveur(methode, chemin, corps) {
+    return session().then(function (s) {
+      if (!s) throw new Error("Connectez-vous pour continuer.");
+      return fetch(chemin, { method: methode, cache: "no-store", headers: { "Content-Type": "application/json", Authorization: "Bearer " + s.access_token }, body: corps ? JSON.stringify(corps) : undefined });
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { var e = new Error(j.error || "Service indisponible pour le moment."); e.gerer = !!j.gerer; throw e; }
+        return j;
+      });
+    });
+  }
+  function abonnement(sid) { return serveur("GET", "/api/abonnement" + (sid ? "?session=" + encodeURIComponent(sid) : "")); }
+  function payer(plan, facturation, mvp) { return serveur("POST", "/api/checkout", { plan: plan, billing: facturation, mvp: !!mvp }).then(function (j) { location.href = j.url; }); }
+  function gerer() { return serveur("POST", "/api/portal").then(function (j) { location.href = j.url; }); }
 
   // Session valide (rafraîchie si besoin), ou null.
   function session() {
@@ -138,6 +166,8 @@
   window.FaltCompte = {
     config: config, inscrire: inscrire, connecter: connecter, reinitialiser: reinitialiser, google: google, retourGoogle: retourGoogle,
     session: session, deconnecter: deconnecter, lireLigne: lireLigne, ecrireLigne: ecrireLigne,
+    abonnement: abonnement, payer: payer, gerer: gerer,
+    recuperation: function () { return !!RECUP; }, changerMotDePasse: changerMotDePasse,
     utilisateur: function () { var s = lire(); return s && s.user; },
   };
 })();

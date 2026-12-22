@@ -2,7 +2,8 @@
 // Lecture seule : Claude lit le résumé du patrimoine écrit par l'app, il ne peut rien modifier.
 // Authentification : clé FALT dans « Authorization: Bearer falt_sk_… » (ou « x-api-key »).
 import { json } from "../lib/http.mjs";
-import { supabaseReady } from "../lib/supabase.mjs";
+import { supabaseReady, getAbonnement } from "../lib/supabase.mjs";
+import { estActif } from "../lib/abonnement.mjs";
 import { verifierCle, snapshotDe } from "../lib/cles.mjs";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -94,7 +95,10 @@ async function appeler(nom, args, cle) {
   if (nom !== "simuler_fiscool" && !snap) {
     return echec("Aucun patrimoine synchronisé pour ce compte. Ouvrez FALT une fois pour l'envoyer, puis réessayez.");
   }
-  const ultra = snap?.plan === "ultra";
+  // L'offre vient de l'abonnement Stripe, pas du résumé envoyé par le navigateur.
+  const ab = await getAbonnement(cle.user_id);
+  if (!estActif(ab)) return echec("Aucun abonnement FALT actif pour ce compte. Choisissez une offre dans FALT, Abonnement.");
+  const ultra = ab.plan === "ultra";
   switch (nom) {
     case "patrimoine_resume": {
       const d = {
@@ -118,7 +122,7 @@ async function appeler(nom, args, cle) {
       return ok({ periode: p, points });
     }
     case "simuler_fiscool": {
-      if (snap && !ultra) return echec("Fiscool est inclus dans l'offre Ultra.");
+      if (!ultra) return echec("Fiscool est inclus dans l'offre Ultra.");
       const base = snap?.fiscool || {};
       const f = {
         resultat: args?.resultat_avant_is ?? base.resultat,

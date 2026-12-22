@@ -186,6 +186,19 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
           <p class="switch">Pas encore de compte ? <button type="button" data-go="signup">Créer mon espace</button></p>
         </section>
 
+        <section id="recup" hidden>
+          <h1>Nouveau mot de passe.</h1>
+          <p class="sub">Choisissez-le, puis connectez-vous avec.</p>
+          <form id="fRecup" novalidate>
+            <label class="f">Nouveau mot de passe
+              <span class="pw"><input type="password" id="rPw" autocomplete="new-password" placeholder="10 caractères minimum" required minlength="10"><button type="button" data-show="rPw">Afficher</button></span>
+              <span class="hint">10 caractères minimum, avec un chiffre et une majuscule.</span>
+            </label>
+            <p class="err" id="rErr" role="alert"></p>
+            <button class="btn primary" type="submit">Enregistrer</button>
+          </form>
+        </section>
+
         <section id="signup" role="tabpanel" aria-labelledby="tab-signup" hidden>
           <h1>Votre patrimoine net en dix minutes.</h1>
           <p class="sub">Sans engagement. Aucun identifiant bancaire demandé.</p>
@@ -245,18 +258,12 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
 <script>
 (function(){
   var KEY="cockpit-fiscool";
-  // Liens de paiement Stripe (mensuel m, annuel y). « mvp » = offre Ultra au tarif MVP, réservé aux 50 premiers clients (produit Stripe « FALT MVP »).
-  var PAY={
-    pro:{m:"https://buy.stripe.com/4gM5kEbf20Ch1med5Qd7q00", y:"https://buy.stripe.com/9B63cw2Iw3Otgh83vgd7q01"},
-    ultra:{m:"https://buy.stripe.com/dRm00kaaY84Jc0S3vgd7q02", y:"https://buy.stripe.com/6oU28sdnackZ9SK1n8d7q06"},
-    mvp:{m:"https://buy.stripe.com/5kQeVe5UI0Ch4yq5Dod7q04", y:"https://buy.stripe.com/aFaaEYere2Kpe90gi2d7q05"}
-  };
   var mvp=false;
   function $(id){return document.getElementById(id)}
   function toast(m){ var t=$("toast"); t.textContent=m; t.classList.add("on"); clearTimeout(t._h); t._h=setTimeout(function(){t.classList.remove("on")},2600); }
   function show(mode){
     var su=mode==="signup";
-    $("login").hidden=su; $("signup").hidden=!su;
+    $("login").hidden=su; $("signup").hidden=!su; $("recup").hidden=true;
     $("tab-login").setAttribute("aria-selected",!su); $("tab-signup").setAttribute("aria-selected",su);
     try{ history.replaceState(null,"",su?"#inscription":"#connexion"); }catch(e){}
   }
@@ -267,7 +274,7 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
     if(e.target.id==="tab-login"){ show("login"); return; }
     if(e.target.id==="tab-signup"){ show("signup"); return; }
     var s=e.target.closest("[data-show]"); if(s){ var i=$(s.dataset.show), v=i.type==="password"; i.type=v?"text":"password"; s.textContent=v?"Masquer":"Afficher"; return; }
-    if(e.target.id==="forgot"){ e.preventDefault(); var em=$("lEmail").value.trim(); if(!em){ toast("Saisissez d'abord votre e-mail."); return; } FaltCompte.reinitialiser(em).then(function(){ toast("Lien de réinitialisation envoyé à "+em+"."); },function(x){ toast(x.message); }); }
+    if(e.target.id==="forgot"){ e.preventDefault(); var em=$("lEmail").value.trim(); if(!em){ toast("Saisissez d'abord votre e-mail."); return; } FaltCompte.reinitialiser(em).then(function(){ toast("Si un compte existe pour "+em+", un lien vient d'être envoyé."); },function(x){ toast(x.message); }); }
   });
   var billMode="y";
   function bill(m){ billMode=m; document.querySelectorAll("[data-bill]").forEach(function(b){ b.setAttribute("aria-pressed",b.dataset.bill===m); }); document.querySelectorAll(".plan [data-m]").forEach(function(el){ el.textContent=el.dataset[m]; }); }
@@ -279,6 +286,14 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
   function readState(){ try{ return JSON.parse(localStorage.getItem(KEY)||"null")||{}; }catch(e){ return {}; } }
   function writeState(o){ try{ localStorage.setItem(KEY,JSON.stringify(o)); }catch(e){} }
   function goApp(){ setTimeout(function(){ location.href="app.html"; },700); }
+
+  if(FaltCompte.recuperation()){ $("login").hidden=true; $("signup").hidden=true; $("recup").hidden=false; }
+  $("fRecup").addEventListener("submit",function(e){
+    e.preventDefault(); var pw=$("rPw").value, err=$("rErr"), btn=e.target.querySelector("button[type=submit]");
+    if(strength(pw)<3){ err.textContent="Choisissez un mot de passe d'au moins 10 caractères, avec un chiffre et une majuscule."; err.classList.add("on"); return; }
+    err.classList.remove("on"); btn.disabled=true;
+    FaltCompte.changerMotDePasse(pw).then(function(){ show("login"); toast("Mot de passe changé. Connectez-vous."); },function(x){ btn.disabled=false; err.textContent=x.message; err.classList.add("on"); });
+  });
 
   // Google : compte connu = entrée directe ; nouveau compte = choix de l'offre, sans mot de passe.
   var compteGoogle=null;
@@ -335,11 +350,9 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--a
     st.plan=dir?"ultra":"pro"; st.billing=billMode==="y"?"annuel":"mensuel";
     st.pack=dir; st.subs={m1:dir,m2:true,m3:true,m4:true};
     writeState(st);
-    var key = dir ? (mvp ? "mvp" : "ultra") : "pro";
-    var uid = sess && sess.user && sess.user.id;
-    var url = PAY[key][billMode] + "?prefilled_email=" + encodeURIComponent(em) + "&locale=fr" + (uid ? "&client_reference_id=" + encodeURIComponent(uid) : "");
+    // Le serveur ouvre le paiement et le relie à ce compte ; en cas d'échec, l'app propose les offres.
     toast("Espace créé. Redirection vers le paiement sécurisé…");
-    setTimeout(function(){ location.href = url; }, 700);
+    FaltCompte.payer(dir?"ultra":"pro", st.billing, dir&&mvp).catch(function(x){ toast(x.message); setTimeout(function(){ location.href="app.html"; },2200); });
     }
   });
 
