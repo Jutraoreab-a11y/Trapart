@@ -16,7 +16,7 @@
   color-scheme:dark;
   --bg:#14213D; --bg2:#111C35; --surface:#1A2A4B; --raised:#213357;
   --line:#2A3B5F; --line2:#36496F;
-  --fg:#F4EDE0; --fg2:#D5D2CC; --muted:#9AA5BD; --dim:#6F7C98;
+  --fg:#F4EDE0; --fg2:#D5D2CC; --muted:#9AA5BD; --dim:#96A2BC;
   --accent:#FF6B5B; --accent2:#FF8577; --accentText:#FF7A6B; --onAccent:#14213D; --accentBg:rgba(255,107,91,.14);
   --gold:#F4C77A; --up:#3DD6A0; --down:#F2557A;
   --immo:#FF9E6B; --equity:#4FD1C5; --titres:#8FB2FF; --cash:#C9A7FF;
@@ -30,7 +30,7 @@
   color-scheme:light;
   --bg:#F4EDE0; --bg2:#EEE5D5; --surface:#FBF7F0; --raised:#F1E9DB;
   --line:#E2D8C6; --line2:#D3C7B2;
-  --fg:#14213D; --fg2:#2E3A55; --muted:#5F6A80; --dim:#8A8F9C;
+  --fg:#14213D; --fg2:#2E3A55; --muted:#5F6A80; --dim:#666C7B;
   --accent:#FF6B5B; --accent2:#FF8577; --accentText:#C8402F; --onAccent:#14213D; --accentBg:rgba(255,107,91,.12);
   --gold:#A8741A; --up:#0E8F5E; --down:#C8264F;
   --immo:#E0703A; --equity:#0E9C8E; --titres:#2F5BD3; --cash:#7D52D6;
@@ -41,7 +41,7 @@
   color-scheme:light;
   --bg:#F4EDE0; --bg2:#EEE5D5; --surface:#FBF7F0; --raised:#F1E9DB;
   --line:#E2D8C6; --line2:#D3C7B2;
-  --fg:#14213D; --fg2:#2E3A55; --muted:#5F6A80; --dim:#8A8F9C;
+  --fg:#14213D; --fg2:#2E3A55; --muted:#5F6A80; --dim:#666C7B;
   --accent:#FF6B5B; --accent2:#FF8577; --accentText:#C8402F; --onAccent:#14213D; --accentBg:rgba(255,107,91,.12);
   --gold:#A8741A; --up:#0E8F5E; --down:#C8264F;
   --immo:#E0703A; --equity:#0E9C8E; --titres:#2F5BD3; --cash:#7D52D6;
@@ -52,7 +52,7 @@
   color-scheme:dark;
   --bg:#14213D; --bg2:#111C35; --surface:#1A2A4B; --raised:#213357;
   --line:#2A3B5F; --line2:#36496F;
-  --fg:#F4EDE0; --fg2:#D5D2CC; --muted:#9AA5BD; --dim:#6F7C98;
+  --fg:#F4EDE0; --fg2:#D5D2CC; --muted:#9AA5BD; --dim:#96A2BC;
   --accent:#FF6B5B; --accent2:#FF8577; --accentText:#FF7A6B; --onAccent:#14213D; --accentBg:rgba(255,107,91,.14);
   --gold:#F4C77A; --up:#3DD6A0; --down:#F2557A;
   --immo:#FF9E6B; --equity:#4FD1C5; --titres:#8FB2FF; --cash:#C9A7FF;
@@ -86,11 +86,11 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .mnav a{display:block;padding:12px 0;font-weight:700;color:var(--fg);border-bottom:1px solid var(--line)}
 .mnav a:last-child{border-bottom:0}
 .links a:hover{color:var(--fg)}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 20px;border-radius:12px;font-weight:700;font-size:14.5px;border:1px solid var(--line2);color:var(--fg);background:transparent;cursor:pointer;transition:background .15s,border-color .15s,transform .15s;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 20px;border-radius:999px;font-weight:700;font-size:14.5px;border:1px solid var(--line2);color:var(--fg);background:transparent;cursor:pointer;transition:background .15s,border-color .15s,transform .15s;white-space:nowrap}
 .btn:hover{border-color:var(--dim)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--onAccent)}
 .btn.primary:hover{background:var(--accent2);border-color:var(--accent2)}
-.btn.sm{height:38px;padding:0 16px;font-size:14px;border-radius:10px}
+.btn.sm{height:38px;padding:0 16px;font-size:14px;border-radius:999px}
 .btn.link{border:0;padding:0;height:auto;color:var(--muted)}
 .btn.link:hover{color:var(--fg)}
 
